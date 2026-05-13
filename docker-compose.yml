@@ -1,0 +1,16 @@
+services:
+  vision-service:
+    build: .
+    container_name: workpiece-vision-detection
+    privileged: true
+    ports:
+      - "8000:8000"
+    volumes:
+      - /run/udev:/run/udev:ro
+      - /dev:/dev
+      - ./config:/app/config
+    restart: unless-stopped
+    environment:
+      - APP_NAME=WorkpieceVisionDetection
+      - PORT=8000
+      - HOST=0.0.0.0
