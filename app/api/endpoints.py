@@ -58,7 +58,7 @@ async def detect_apriltags():
         logger.error(f"Error during AprilTag MM detection: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/camera/detect/apriltags/debug-image")
+@router.get("/camera/apriltags/debug-image")
 async def detect_apriltags_debug_image():
     """
     Detect AprilTags and return an annotated image with IDs and MM positions.
@@ -77,51 +77,7 @@ async def detect_apriltags_debug_image():
         logger.error(f"Error serving AprilTag debug image: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/camera/detect/apriltags/raw")
-async def detect_apriltags_raw():
-    """
-    Capture raw image, detect AprilTags, and return annotated raw image.
-    Used for identifying tag IDs before calibration.
-    """
-    try:
-        # Capture raw image bytes
-        image_stream = camera_service.capture()
-        image_bytes = image_stream.getvalue()
-        
-        # Process image with vision service (Raw detection)
-        annotated_bytes = vision_service.detect_and_draw_raw(image_bytes)
-        
-        # Return as streaming response
-        return StreamingResponse(io.BytesIO(annotated_bytes), media_type="image/jpeg")
-    except Exception as e:
-        logger.error(f"Error during raw AprilTag detection: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.get("/camera/detect/rectify")
-async def rectify_image():
-    """
-    Capture image, detect 4 tags, and return rectified top-down image.
-    """
-    try:
-        # Capture raw image bytes
-        image_stream = camera_service.capture()
-        image_bytes = image_stream.getvalue()
-        
-        # Process image with vision service
-        rectified_bytes, success = vision_service.rectify_image(image_bytes)
-        
-        if not success:
-            raise HTTPException(status_code=400, detail="Could not find exactly 4 AprilTags for rectification.")
-        
-        # Return as streaming response
-        return StreamingResponse(io.BytesIO(rectified_bytes), media_type="image/jpeg")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error during image rectification: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.post("/camera/calibrate")
+@router.post("/camera/calibrate/apriltags")
 async def calibrate_camera(calibration_request: CalibrationRequest):
     """
     Calibrate the camera using AprilTag MM coordinates.
@@ -141,27 +97,14 @@ async def calibrate_camera(calibration_request: CalibrationRequest):
         logger.error(f"Unexpected error during calibration: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/camera/calibration/check")
-async def check_calibration():
+@router.get("/camera/calibrate/apriltags")
+async def get_calibration_points():
     """
-    Check the current calibration by mapping detected tags to MM.
+    Get the AprilTag points used for the current calibration.
     """
-    try:
-        if vision_service.homography is None:
-            raise HTTPException(status_code=400, detail="Camera is not calibrated.")
-            
-        # Capture raw image bytes
-        image_stream = camera_service.capture()
-        image_bytes = image_stream.getvalue()
-        
-        # Get MM positions
-        positions = vision_service.get_tag_positions_mm(image_bytes)
-        return positions
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error checking calibration: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    if vision_service.calibration_points is None:
+        raise HTTPException(status_code=404, detail="No calibration data found.")
+    return {"points": vision_service.calibration_points}
 
 @router.get("/camera/detect/objects")
 async def detect_objects(object_height_mm: float = 0.0, threshold_offset: int = 0, erosion_iterations: int = 0):
@@ -234,14 +177,14 @@ async def get_reference_image():
         logger.error(f"Error serving reference image: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/settings/camera")
+@router.get("/camera/settings")
 async def get_settings():
     """
     Retrieve current camera settings.
     """
     return camera_service.settings
 
-@router.post("/settings/camera")
+@router.post("/camera/settings")
 async def update_settings(settings_update: CameraSettingsUpdate):
     """
     Update camera settings.

@@ -22,6 +22,7 @@ class VisionService:
         self.homography = None
         self.warping_matrix = None
         self.reference_image = None
+        self.calibration_points = None
         self.output_width_mm = 500.0 # Default fallback
         self.output_height_mm = 500.0
         self.debug_images = {} # Stores latest pipeline steps
@@ -32,6 +33,7 @@ class VisionService:
             self.homography = np.array(cal_data["homography_matrix"])
             self.output_width_mm = cal_data.get("output_width_mm", 500.0)
             self.output_height_mm = cal_data.get("output_height_mm", 500.0)
+            self.calibration_points = cal_data.get("points")
             logger.info(f"Loaded calibration. Bounds: {self.output_width_mm}x{self.output_height_mm}mm")
             # Invert H to get initial W
             ret, self.warping_matrix = cv2.invert(self.homography)
@@ -55,37 +57,6 @@ class VisionService:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         return self.detector.detect(gray)
 
-    def detect_and_draw(self, image_bytes: bytes) -> bytes:
-        nparr = np.frombuffer(image_bytes, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-        if img is None: return image_bytes
-        detections = self._get_detections(img)
-        for tag in detections:
-            corners = tag.corners.astype(int)
-            for i in range(4):
-                cv2.line(img, tuple(corners[i]), tuple(corners[(i + 1) % 4]), (0, 255, 0), 3)
-            tag_id = str(tag.tag_id)
-            pos = (corners[0][0], corners[0][1] - 20)
-            cv2.putText(img, f"ID: {tag_id}", pos, cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 0, 0), 7)
-            cv2.putText(img, f"ID: {tag_id}", pos, cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 3)
-        _, buffer = cv2.imencode('.jpg', img)
-        return buffer.tobytes()
-
-    def detect_and_draw_raw(self, image_bytes: bytes) -> bytes:
-        nparr = np.frombuffer(image_bytes, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-        detections = self._get_detections(img)
-        for tag in detections:
-            corners = tag.corners.astype(int)
-            for i in range(4):
-                cv2.line(img, tuple(corners[i]), tuple(corners[(i + 1) % 4]), (0, 255, 0), 4)
-            tag_id = str(tag.tag_id)
-            pos = (corners[0][0], corners[0][1] - 20)
-            cv2.putText(img, f"ID: {tag_id}", pos, cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 0, 0), 8)
-            cv2.putText(img, f"ID: {tag_id}", pos, cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 3)
-        _, buffer = cv2.imencode('.jpg', img)
-        return buffer.tobytes()
-
     def calibrate(self, image_bytes: bytes, points: List[CalibrationPoint]) -> CalibrationResult:
         nparr = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
@@ -107,6 +78,7 @@ class VisionService:
         if len(pixel_pts) == 4: H = cv2.getPerspectiveTransform(pixel_pts, mm_pts)
         else: H, _ = cv2.findHomography(pixel_pts, mm_pts, cv2.RANSAC, 5.0)
         self.homography = H.astype("float32")
+        self.calibration_points = [p.dict() for p in points]
 
         # 2. Warping Matrix (MM -> Pixels) with Flip
         self.output_width_mm = float(np.max(mm_pts[:, 0]))
@@ -125,15 +97,21 @@ class VisionService:
             self.reference_image = cv2.imdecode(ref_nparr, cv2.IMREAD_COLOR)
             cv2.imwrite(os.path.join(CONFIG_DIR, "reference.jpg"), self.reference_image)
 
-        result = CalibrationResult(
+        result_dict = {
+            "homography_matrix": self.homography.tolist(),
+            "output_width_mm": self.output_width_mm,
+            "output_height_mm": self.output_height_mm,
+            "points": self.calibration_points,
+            "calibrated_at": datetime.now().isoformat()
+        }
+        ConfigManager.save_calibration(result_dict)
+        
+        return CalibrationResult(
             homography_matrix=self.homography.tolist(),
             calibrated_at=datetime.now(),
             output_width_mm=self.output_width_mm,
             output_height_mm=self.output_height_mm
         )
-        import json
-        ConfigManager.save_calibration(json.loads(result.json()))
-        return result
 
     def rectify_image(self, image_bytes: bytes) -> Tuple[bytes, bool]:
         nparr = np.frombuffer(image_bytes, np.uint8)
