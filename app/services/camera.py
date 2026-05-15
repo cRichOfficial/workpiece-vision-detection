@@ -107,6 +107,27 @@ class CameraService:
         stream.seek(0)
         return stream
 
+    def get_frame_stream(self):
+        """
+        Generator for MJPEG stream.
+        """
+        import time
+        while True:
+            try:
+                # Capture frame
+                stream = self.capture()
+                frame = stream.getvalue()
+                
+                # Yield in MJPEG format
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + frame + b'\r\n')
+                
+                # Small sleep to prevent 100% CPU usage in mock mode or extremely fast captures
+                time.sleep(0.01)
+            except Exception as e:
+                logger.error(f"Streaming error: {e}")
+                break
+
     def stop(self):
         if self.picam2:
             self.picam2.stop()

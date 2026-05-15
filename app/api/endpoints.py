@@ -35,6 +35,20 @@ async def capture():
         logger.error(f"Error during capture: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.get("/camera/stream")
+async def stream():
+    """
+    Returns a live MJPEG stream of the camera feed.
+    """
+    try:
+        return StreamingResponse(
+            camera_service.get_frame_stream(),
+            media_type="multipart/x-mixed-replace; boundary=frame"
+        )
+    except Exception as e:
+        logger.error(f"Error during streaming: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.get("/camera/detect/apriltags")
 async def detect_apriltags():
     """
